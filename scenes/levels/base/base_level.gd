@@ -3,16 +3,38 @@ extends CanvasGroup
 
 ## Shared foundation for playable levels.
 
+const MarioArrival = preload("res://scripts/levels/transport/mario_transport_arrival.gd")
 const AREA_CONTENT = preload("res://scenes/levels/base/level_area_content.gd")
+const AREA_LIFECYCLE = preload("res://scenes/levels/base/level_area_lifecycle.gd")
 const DRAW_ORDER = preload("res://scenes/components/presentation/draw_order.gd")
+const LEVEL_COMPLETION = preload("res://scripts/sequences/level_completion.gd")
+const PLAYER_SCREEN_BOUNDS = preload("res://scripts/player/player_screen_bounds.gd")
+const RESTART_SELECTOR = preload("res://scripts/levels/restart_selector.gd")
 const SPAWN_REGISTRY = preload("res://scenes/levels/base/level_spawn_registry.gd")
 
 enum CompletionMode { NORMAL, WARP }
 
 signal completion_started
-var completion_in_progress: bool = false
-var ending_in_progress: bool = false
-var completion_dispatched: bool = false
+
+var _completion := LEVEL_COMPLETION.new()
+var _completion_ticket := 0
+
+var completion_ticket: int:
+	get:
+		return _completion_ticket if _completion.is_active else 0
+
+var completion_in_progress: bool:
+	get:
+		return _completion.is_active
+
+var ending_in_progress: bool:
+	get:
+		return _completion.has_presentation
+
+var completion_dispatched: bool:
+	get:
+		return _completion.is_dispatched
+
 @export var ending_presentation: LevelEndingPresentation
 @export var opening_presentation: PipeOpening
 var completion_mode: CompletionMode = CompletionMode.NORMAL
@@ -68,10 +90,11 @@ var player_behind_world: bool = false
 var player_presentation: Node
 var is_shutdown: bool = false
 var _reward_timers: Dictionary[int, WeakRef] = {}
-var _spawned_areas: Dictionary[int, bool] = {}
+var _area_lifecycle := AREA_LIFECYCLE.new(self)
 var _progress_key: String
 var _persistent_progress: bool = false
-var _halfway_camera_left: float = INF
+var _screen_bounds := PLAYER_SCREEN_BOUNDS.new()
+var _restart_selector := RESTART_SELECTOR.new()
 var active_area: BaseLevelArea
 var active_endpoint: AreaEndpoint
 var active_target_id: StringName = &""
@@ -137,7 +160,7 @@ func _ready() -> void:
 	var main_camera := main_area.get_node("Camera2D") as LevelCamera
 	# Cache the stage-wide threshold before streaming out the main area.
 	if main_camera.halfway_check_enabled:
-		_halfway_camera_left = main_camera.world_halfway_camera_left
+		_restart_selector.checkpoint_threshold = main_camera.world_halfway_camera_left
 	active_area = main_area
 	var spawn_marker := halfway_spawn if entry_mode == EntryMode.HALFWAY_RESPAWN else player_spawn
 	if (
@@ -155,9 +178,7 @@ func _ready() -> void:
 			push_error("The opening presentation needs a castle at its configured cell.")
 	for area in $Areas.get_children():
 		if area is BaseLevelArea:
-			area.prepare_runtime()
-			if area != active_area:
-				area.unload_runtime()
+			_area_lifecycle.prepare_area(area, area == active_area)
 	_load_area(active_area, entry_mode == EntryMode.HALFWAY_RESPAWN)
 	spawn_player(spawn_marker)
 	_record_active_area()
@@ -315,6 +336,17 @@ func _on_timer_expired() -> void:
 	on_death(player, true, DeathReason.TIMEOUT)
 
 
+func _refresh_screen_bounds() -> bool:
+	var camera := get_viewport().get_camera_2d()
+	if camera == null:
+		return false
+	var center := (
+		camera.global_position if camera is LevelCamera else camera.get_screen_center_position()
+	)
+	_screen_bounds.update(center, get_viewport_rect().size, camera.zoom, horizontal_screen_inset)
+	return true
+
+
 func clamp_player_to_camera() -> void:
 	if (
 		is_shutdown
@@ -323,28 +355,14 @@ func clamp_player_to_camera() -> void:
 		or not is_instance_valid(player.body)
 	):
 		return
-	var camera := get_viewport().get_camera_2d()
-	if camera == null:
+	if not _refresh_screen_bounds():
 		return
-	var center := (
-		camera.global_position.x if camera is LevelCamera else camera.get_screen_center_position().x
-	)
-	var half_width := get_viewport_rect().size.x / camera.zoom.x / 2.0
-	var inset := minf(horizontal_screen_inset, half_width)
 	var player_position := player.body.global_position
-	var left_edge := center - half_width + inset
-	var right_edge := center + half_width - inset
-	# KeepOnscr clamps position but retains outward momentum while input
-	# points back into the screen, allowing reversal friction to finish the skid.
 	var direction := ControllerHandler.get_axis().x if player.can_read_controller_input() else 0.0
-	if (
-		(player_position.x <= left_edge and player.body.velocity.x < 0.0 and direction <= 0.0)
-		or (player_position.x >= right_edge and player.body.velocity.x > 0.0 and direction >= 0.0)
-	):
-		player.body.velocity.x = 0.0
-	player_position.x = clampf(
-		player_position.x, center - half_width + inset, center + half_width - inset
+	player.body.velocity.x = _screen_bounds.resolve_velocity_x(
+		player_position.x, player.body.velocity.x, direction
 	)
+	player_position.x = _screen_bounds.clamp_x(player_position.x)
 	player.body.global_position = player_position
 
 
@@ -356,19 +374,23 @@ func spawn_player(marker: Marker2D = null) -> BasePlayer:
 	if player_scene == null:
 		return null
 
-	var instance := player_scene.instantiate()
+	var instance := PlayerSpawner.create(player_scene)
 	if not instance is BasePlayer:
 		push_error("The level's player scene must inherit BasePlayer.")
-		instance.free()
+		if instance != null:
+			instance.free()
 		return null
 
 	player = instance as BasePlayer
 	if player_start_configuration != null:
 		player.configure_start(player_start_configuration)
 	var spawn_marker := marker if is_instance_valid(marker) else player_spawn
-	player.position = players.to_local(spawn_marker.global_position)
-	players.add_child(player)
-	player.reset_physics_interpolation()
+	if not PlayerSpawner.place(player, players, spawn_marker):
+		push_error("Could not place the level's player at the spawn marker.")
+		if is_instance_valid(player) and player.get_parent() == null:
+			player.free()
+		player = null
+		return null
 	if GameHandler.current_level == self:
 		GameHandler.current_player = player
 	return player
@@ -431,14 +453,14 @@ func request_area_transfer(
 
 
 func _commit_area_arrival(
-	area: BaseLevelArea, target_id: StringName, arrival: Dictionary, under_cover: bool
+	area: BaseLevelArea, target_id: StringName, arrival: MarioArrival, under_cover: bool
 ) -> bool:
 	var leaving_opening := _is_opening_area() and active_area != area
 	player.state_machine.stop(false)
-	player.on_area_arrival(arrival.get("through_pipe", false))
+	player.on_area_arrival(arrival.through_pipe)
 	player.body.velocity = Vector2.ZERO
 	player.jump_action.reset_falling_gravity()
-	player.body.global_position = arrival["position"]
+	player.body.global_position = arrival.position
 	player.face_direction(1.0)
 	player.body.reset_physics_interpolation()
 	for candidate in $Areas.get_children():
@@ -446,17 +468,17 @@ func _commit_area_arrival(
 			candidate.get_node("Camera2D").enabled = candidate == area
 	var camera := area.get_node("Camera2D") as LevelCamera
 	camera.make_current()
-	camera.snap_to_arrival(player.body, arrival.get("camera_sprite_x", -1.0))
-	if arrival.get("skip_passed_enemies", false):
+	camera.snap_to_arrival(player.body, arrival.camera_sprite_x)
+	if arrival.skip_passed_enemies:
 		area_content.skip_enemy_spawns_before(area, area.get_enemy_group_origin_x())
 	var previous_area := active_area
 	active_area = area
-	player.begin_arrival_control_lock(arrival.get("control_lock_ticks", BasePlayer.ARRIVAL_CONTROL_TICKS))
+	player.begin_arrival_control_lock(arrival.control_lock_ticks)
 	if leaving_opening:
 		MusicHandler.stop_area(self)
 		opening_presentation.cancel()
 	active_target_id = target_id
-	active_endpoint = arrival["endpoint"]
+	active_endpoint = arrival.endpoint
 	if previous_area != area:
 		_unload_area(previous_area)
 	area.enter_area()
@@ -494,34 +516,15 @@ func can_transport() -> bool:
 func _load_area(area: BaseLevelArea, starting_at_halfway := false) -> void:
 	if is_instance_valid(player_presentation):
 		player_presentation.cancel()
-	if area.runtime_loaded and _spawned_areas.has(area.get_instance_id()):
-		return
-	var snapshot := GameHandler.get_area_progress(_progress_key, area.area_id)
-	area.load_runtime(snapshot)
-	area_content.populate(area, snapshot.get("entities", {}))
-	# The camera is recreated when returning to a streamed-out area.
-	if entry_mode == EntryMode.HALFWAY_RESPAWN and area == $Areas/MainArea:
-		var camera := area.get_node("Camera2D") as LevelCamera
-		camera.halfway_left_limit_active = camera.halfway_check_enabled
-		if starting_at_halfway and camera.halfway_left_limit_active:
-			var view_width := camera.get_viewport_rect().size.x / camera.zoom.x
-			var right_edge := floorf(camera.scroll_left_limit + view_width) - 1.0
-			area_content.skip_enemy_spawns_before(area, right_edge)
-	if ending_presentation != null:
-		ending_presentation.bind_area(area)
-	_spawned_areas[area.get_instance_id()] = true
+	_area_lifecycle.load_level_area(area, starting_at_halfway)
 
 
 func _save_area(area: BaseLevelArea) -> void:
-	GameHandler.store_area_progress(_progress_key, area.area_id, area_content.capture(area), self)
+	_area_lifecycle.save_area(area)
 
 
 func _unload_area(area: BaseLevelArea) -> void:
-	if area == null or not area.runtime_loaded:
-		return
-	_save_area(area)
-	area.unload_runtime()
-	_spawned_areas.erase(area.get_instance_id())
+	_area_lifecycle.unload_area(area)
 
 
 func _check_fall_death() -> void:
@@ -533,14 +536,9 @@ func _check_fall_death() -> void:
 		or player.is_shutdown
 	):
 		return
-	var camera := get_viewport().get_camera_2d()
-	if camera == null:
+	if not _refresh_screen_bounds():
 		return
-	var center_y := (
-		camera.global_position.y if camera is LevelCamera else camera.get_screen_center_position().y
-	)
-	var bottom := center_y + get_viewport_rect().size.y / camera.zoom.y / 2.0
-	if player.death_envelope_top() <= bottom + fall_death_margin:
+	if not _screen_bounds.is_below(player.death_envelope_top(), fall_death_margin):
 		return
 	if (
 		is_instance_valid(active_area)
@@ -551,30 +549,37 @@ func _check_fall_death() -> void:
 	on_death(player, false)
 
 
+func _can_begin_completion() -> bool:
+	return (
+		not is_shutdown
+		and not death_in_progress
+		and not completion_in_progress
+		and not transition_in_progress
+		and not area_transport.pending
+		and not area_transport.has_active_state()
+		and is_instance_valid(player)
+		and not player.is_dead
+		and not player.is_shutdown
+	)
+
+
 func on_complete(
 	destination: PackedScene = null, mode: CompletionMode = CompletionMode.NORMAL
 ) -> bool:
-	if (
-		is_shutdown
-		or death_in_progress
-		or completion_in_progress
-		or transition_in_progress
-		or area_transport.pending
-		or area_transport.has_active_state()
-		or not is_instance_valid(player)
-		or player.is_dead
-		or player.is_shutdown
-	):
+	if not _can_begin_completion():
 		return false
 	if GameHandler.current_level != self or GameHandler.flow != GameHandler.GameFlow.PLAYING:
 		return false
 	if mode == CompletionMode.WARP and destination == null:
 		return false
+	var ticket := _completion.begin_direct()
+	if ticket == 0:
+		return false
+	_completion_ticket = ticket
 	completion_mode = mode
-	completion_in_progress = true
 	var accepted := GameHandler.complete_level(self, destination)
 	if not accepted and not is_shutdown:
-		completion_in_progress = false
+		_completion.cancel(ticket)
 	return accepted
 
 
@@ -585,25 +590,21 @@ func begin_ending(
 		presentation != ending_presentation
 		or presentation == null
 		or traveler != player
-		or not is_instance_valid(player)
-		or player.is_dead
-		or player.is_shutdown
-		or is_shutdown
-		or death_in_progress
-		or completion_in_progress
-		or transition_in_progress
-		or area_transport.pending
-		or area_transport.has_active_state()
+		or not _can_begin_completion()
 	):
 		return false
-	completion_in_progress = true
-	ending_in_progress = true
+	var ticket := _completion.begin_presentation(presentation)
+	if ticket == 0:
+		return false
+	_completion_ticket = ticket
 	completion_mode = CompletionMode.NORMAL
 	if not GameHandler.claim_completion(self):
-		completion_in_progress = false
-		ending_in_progress = false
+		_completion.cancel(ticket)
 		return false
+	# Completion observers can synchronously cancel or replace the level.
 	if is_shutdown or GameHandler.current_level != self:
+		return false
+	if not _completion.can_dispatch(ticket, presentation):
 		return false
 	if is_instance_valid(player_presentation):
 		player_presentation.cancel()
@@ -618,18 +619,31 @@ func finish_ending(presentation: LevelEndingPresentation) -> bool:
 		presentation != ending_presentation
 		or not ending_in_progress
 		or is_shutdown
+		or not _completion.can_dispatch(_completion_ticket, presentation)
 		or not presentation.is_finished()
 	):
 		return false
 	return GameHandler.complete_level(self)
 
 
+func dispatch_completion(ticket: int) -> bool:
+	var presentation := ending_presentation if ending_in_progress else null
+	return _completion.mark_dispatched(ticket, presentation)
+
+
+func recover_completion(ticket: int) -> bool:
+	if not ending_in_progress:
+		return _completion.cancel(ticket)
+	if ticket != completion_ticket:
+		return false
+	cancel_ending()
+	return true
+
+
 func cancel_ending() -> void:
 	if ending_presentation != null:
 		ending_presentation.cancel()
-	completion_in_progress = false
-	ending_in_progress = false
-	completion_dispatched = false
+	_completion.cancel(_completion_ticket)
 	if not is_shutdown and GameHandler.current_level == self:
 		var respawned := not is_instance_valid(player)
 		if respawned:
@@ -693,14 +707,19 @@ func on_death(
 
 
 func _select_death_restart_entry() -> EntryMode:
-	if _is_opening_area():
-		return EntryMode.STAGE_START
-	if not is_instance_valid(halfway_spawn):
-		return EntryMode.RESPAWN
-	var camera := get_viewport().get_camera_2d() as LevelCamera
-	if camera != null:
-		var half_width := camera.get_viewport_rect().size.x / (2.0 * camera.zoom.x)
-		if camera.global_position.x - half_width >= _halfway_camera_left:
+	var in_opening := _is_opening_area()
+	var has_checkpoint := is_instance_valid(halfway_spawn)
+	var camera_left := -INF
+	if not in_opening and has_checkpoint:
+		var camera := get_viewport().get_camera_2d() as LevelCamera
+		if camera != null:
+			var half_width := camera.get_viewport_rect().size.x / (2.0 * camera.zoom.x)
+			camera_left = camera.global_position.x - half_width
+
+	match _restart_selector.select(in_opening, has_checkpoint, camera_left):
+		RESTART_SELECTOR.Destination.START:
+			return EntryMode.STAGE_START
+		RESTART_SELECTOR.Destination.CHECKPOINT:
 			return EntryMode.HALFWAY_RESPAWN
 	return EntryMode.RESPAWN
 

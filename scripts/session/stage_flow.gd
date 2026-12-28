@@ -108,12 +108,14 @@ func complete_level(level: BaseLevel, override: PackedScene = null) -> bool:
 		or level.completion_dispatched
 	):
 		return false
+	var attempt := level.completion_ticket
 	if GameHandler.flow == GameHandler.GameFlow.PLAYING:
 		if not GameHandler.claim_completion(level):
 			return false
 	elif GameHandler.flow != GameHandler.GameFlow.COMPLETING or not level.ending_in_progress:
 		return false
-	level.completion_dispatched = true
+	if not level.dispatch_completion(attempt):
+		return false
 	var expected_game: WeakRef = weakref(GameHandler.current_game)
 	var source: WeakRef = weakref(level)
 	var destination: PackedScene = override
@@ -125,8 +127,8 @@ func complete_level(level: BaseLevel, override: PackedScene = null) -> bool:
 	):
 		destination_index = GameHandler.current_stage_index + 1
 		destination = GameHandler._stages[destination_index]
-	var operation := _complete_level_now.bind(source, destination, destination_index)
-	var finished := finish_completion.bind(expected_game, source)
+	var operation := _complete_level_now.bind(source, attempt, destination, destination_index)
+	var finished := finish_completion.bind(expected_game, source, attempt)
 	if GameHandler.transitions.available():
 		var ticket: int = GameHandler.transitions.begin(
 			GameHandler.current_game,
@@ -135,14 +137,16 @@ func complete_level(level: BaseLevel, override: PackedScene = null) -> bool:
 			finished
 		)
 		if ticket == 0:
-			finish_completion(false, expected_game, source)
+			finished.call(false)
 		return ticket > 0
 	var success: bool = operation.call()
-	finish_completion(success, expected_game, source)
+	finished.call(success)
 	return success
 
 
-func _complete_level_now(source: WeakRef, destination: PackedScene, destination_index: int) -> bool:
+func _complete_level_now(
+	source: WeakRef, attempt: int, destination: PackedScene, destination_index: int
+) -> bool:
 	var level := source.get_ref() as BaseLevel
 	if (
 		GameHandler._detaching
@@ -150,6 +154,8 @@ func _complete_level_now(source: WeakRef, destination: PackedScene, destination_
 		or level == null
 		or GameHandler.current_level != level
 		or level.is_shutdown
+		or level.completion_ticket != attempt
+		or not level.completion_dispatched
 	):
 		return false
 	if destination == null:
@@ -157,7 +163,7 @@ func _complete_level_now(source: WeakRef, destination: PackedScene, destination_
 	return GameHandler.load_level(destination, true, destination_index)
 
 
-func finish_completion(_success: bool, expected_game: WeakRef, source: WeakRef) -> void:
+func finish_completion(_success: bool, expected_game: WeakRef, source: WeakRef, attempt: int) -> void:
 	if GameHandler._detaching or expected_game.get_ref() != GameHandler.current_game:
 		return
 	if (
@@ -172,11 +178,8 @@ func finish_completion(_success: bool, expected_game: WeakRef, source: WeakRef) 
 		return
 	var level := source.get_ref() as BaseLevel
 	if is_instance_valid(level) and GameHandler.current_level == level and not level.is_shutdown:
-		if level.ending_in_progress:
-			level.cancel_ending()
-		else:
-			level.completion_in_progress = false
-			level.completion_dispatched = false
+		if not level.recover_completion(attempt):
+			return
 	GameHandler._set_flow(GameHandler.GameFlow.PLAYING)
 
 

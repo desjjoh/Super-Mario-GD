@@ -36,6 +36,7 @@ func _ready() -> void:
 
 	var game := preload("res://scenes/main/game.tscn").instantiate()
 	game.start_with_title = false
+	game.transitions_enabled = true
 	game.start_stage_override = null
 	add_child(game)
 	for frame in range(240):
@@ -45,6 +46,7 @@ func _ready() -> void:
 	var first_stage := GameHandler.current_level
 	assert(first_stage != null and first_stage.stage_label == "1-1" and first_stage.has_started)
 	var pole := first_stage.active_area.get_node("WorldObjects/flagpole_196_2") as FlagpoleEntity
+	var first_events := _observe_handoff(first_stage)
 	var first_player := first_stage.player as Mario
 	assert(first_player.grow())
 	for frame in range(180):
@@ -72,6 +74,7 @@ func _ready() -> void:
 		level != null and level.stage_label == "1-2" and not GameHandler.transitions.busy,
 		"Finishing the flagpole sequence should reveal 1-2."
 	)
+	_check_handoff(first_events)
 	assert(GameHandler.current_stage_index == 1)
 	assert(level.active_area.area_id == &"intro")
 	var player := level.player as Mario
@@ -92,6 +95,7 @@ func _ready() -> void:
 	await _wait_for_pipe(player)
 	Input.action_release(ControllerHandler.left_action)
 	assert(level.active_area.area_id == &"intro" and GameHandler.time_remaining == 400)
+	assert(level.level_timer.ticks_remaining == LevelTimer.TICKS_PER_UNIT)
 
 	for frame in range(240):
 		if level.active_area.area_id == &"main":
@@ -115,6 +119,8 @@ func _ready() -> void:
 		assert(not player.can_read_controller_input())
 		await tick_finished
 	assert(level.has_started and GameHandler.time_remaining == 400)
+	# The start tick must not also consume the first tick of the interval.
+	assert(level.level_timer.ticks_remaining == LevelTimer.TICKS_PER_UNIT)
 	var underground_music: AudioStreamWAV = MusicHandler._loops[MusicHandler.Track.UNDERGROUND]
 	assert(MusicHandler._voice.stream == underground_music)
 	assert(player.can_read_controller_input() and not player.body.is_on_floor())
@@ -164,11 +170,12 @@ func _ready() -> void:
 	await _take_pipe(restarted, &"bonus_return", &"main", &"bonus_return_exit")
 	await _take_pipe(restarted, &"surface_entrance", &"surface", &"surface_exit")
 	await _finish_surface(restarted)
+	await _cancel_flagpole_transition(GameHandler.current_level)
 	assert(GameHandler.show_title(game.stages[0]))
 	await _check_warps()
 	game.free()
 	await tick_finished
-	print("PASS: 1-2 opening, respawn, secret round trip, handoff to 1-3, three stage warps, and 2-1 secret round trip")
+	print("PASS: 1-2 opening, respawn, secret round trip, handoff to 1-3, flagpole transition cancellation, three stage warps, and 2-1 secret round trip")
 	await preload("res://tests/fixtures/finish_test.gd").finish(get_tree())
 
 
@@ -187,7 +194,14 @@ func _take_pipe(
 ) -> void:
 	await _enter_pipe(level, source_id)
 	var player := level.player
+	var phase := level.level_timer.ticks_remaining
+	var time := GameHandler.time_remaining
+	assert(level.area_transport.pending)
 	for frame in range(360):
+		# A direct arrival can resume the countdown before input unlocks.
+		if level.area_transport.pending or level.transition_in_progress:
+			assert(level.level_timer.ticks_remaining == phase, str(source_id))
+			assert(GameHandler.time_remaining == time, str(source_id))
 		if (
 			level.active_area.area_id == area_id
 			and level.can_transport()
@@ -230,7 +244,69 @@ func _enter_pipe(level: BaseLevel, source_id: StringName) -> void:
 	)
 
 
-func _finish_surface(level: BaseLevel) -> void:
+func _observe_handoff(level: BaseLevel, warp := false) -> Array[StringName]:
+	var events: Array[StringName] = []
+	var director: TransitionCoordinator = GameHandler.transitions
+	level.completion_started.connect(func():
+		assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+		assert(level.completion_ticket > 0 and not level.completion_dispatched)
+		assert(level.ending_in_progress == (not warp))
+		assert((level.completion_mode == BaseLevel.CompletionMode.WARP) == warp)
+		events.append(&"claim")
+	)
+	director.started.connect(func(ticket: int, kind: StringName):
+		assert(kind == &"level" and level.completion_dispatched)
+		assert(GameHandler.current_level == level and not level.on_complete())
+		events.append(&"dispatch")
+		director.covered.connect(func(id: int):
+			assert(id == ticket)
+			events.append(&"covered")
+		, CONNECT_ONE_SHOT)
+		director.loaded.connect(func(id: int, success: bool):
+			assert(id == ticket and success and GameHandler.current_level != level)
+			events.append(&"loaded")
+		, CONNECT_ONE_SHOT)
+		director.finished.connect(func(id: int, success: bool):
+			assert(id == ticket and success and GameHandler.flow == GameHandler.GameFlow.PLAYING)
+			events.append(&"finished")
+		, CONNECT_ONE_SHOT)
+	, CONNECT_ONE_SHOT)
+	level.tree_exiting.connect(func():
+		assert(level.is_shutdown and level.completion_dispatched)
+		events.append(&"exit")
+	)
+	return events
+
+
+func _check_handoff(events: Array[StringName]) -> void:
+	assert(events == [&"claim", &"dispatch", &"covered", &"exit", &"loaded", &"finished"])
+	var arrived := GameHandler.current_level
+	assert(arrived.completion_ticket == 0 and not arrived.completion_in_progress)
+	assert(is_instance_valid(arrived.player) and GameHandler.current_player == arrived.player)
+
+
+func _cancel_flagpole_transition(level: BaseLevel) -> void:
+	assert(level.stage_label == "1-3")
+	await _grab_pole(level)
+	var attempt := level.completion_ticket
+	for frame in range(1200):
+		if GameHandler.transitions.busy:
+			break
+		await tick_finished
+	assert(GameHandler.transitions.busy and level.completion_dispatched and level.player == null)
+	GameHandler.transitions.cancel()
+	await tick_finished
+	await tick_finished
+	assert(GameHandler.current_level == level and GameHandler.current_stage_index == 2)
+	assert(GameHandler.flow == GameHandler.GameFlow.PLAYING and not GameHandler.transitions.busy)
+	assert(level.completion_ticket == 0 and not level.completion_dispatched)
+	assert(level.can_transport() and is_instance_valid(level.player))
+	assert(GameHandler.current_player == level.player and level.player.can_read_controller_input())
+	assert(not (get_viewport().get_camera_2d() as LevelCamera).is_scroll_locked())
+	assert(not level.dispatch_completion(attempt))
+
+
+func _grab_pole(level: BaseLevel) -> void:
 	var ending := level.ending_presentation as FlagpoleEndingPresentation
 	assert(ending != null and ending.area_id == level.active_area.area_id)
 	var pole := (
@@ -250,10 +326,16 @@ func _finish_surface(level: BaseLevel) -> void:
 			break
 		await tick_finished
 	assert(level.ending_in_progress)
+
+
+func _finish_surface(level: BaseLevel) -> void:
+	var events := _observe_handoff(level)
+	await _grab_pole(level)
 	for frame in range(1200):
 		if GameHandler.current_level != level and not GameHandler.transitions.busy:
 			break
 		await tick_finished
+	_check_handoff(events)
 	var next := GameHandler.current_level
 	assert(next != null and next != level and next.stage_label == "1-3")
 	assert(GameHandler.current_stage_index == 2 and not GameHandler.transitions.busy)
@@ -303,6 +385,7 @@ func _check_warps() -> void:
 			assert(number.visible and number.text == warp.display_text)
 			assert(not number.z_as_relative and number.z_index == DRAW_ORDER.BEHIND_WORLD)
 			assert(not warp.has_node("OccupantSpawner"))
+		var events := _observe_handoff(source, true)
 		await _enter_pipe(source, pipe_id)
 		assert(GameHandler.current_level == source and not source.completion_in_progress)
 		for frame in range(300):
@@ -310,6 +393,7 @@ func _check_warps() -> void:
 				break
 			await tick_finished
 		assert(GameHandler.current_level != source and not GameHandler.transitions.busy)
+		_check_handoff(events)
 		var expected_stage: PackedScene = (
 			WORLD_2_START if pipe_id == &"warp_2" else GameHandler.current_game.stages[0]
 		)
@@ -317,6 +401,7 @@ func _check_warps() -> void:
 		assert(expected_index >= 0 and GameHandler.current_stage_index == expected_index)
 		assert(GameHandler.current_level.scene_file_path == expected_stage.resource_path)
 		assert(GameHandler.current_level.entry_mode == BaseLevel.EntryMode.STAGE_START)
+		assert(GameHandler.current_level.has_started)
 		var arrived := GameHandler.current_player as Mario
 		assert(arrived.scene_file_path == "res://scenes/player/luigi/luigi.tscn")
 		assert(arrived.form_controller.current_form == arrived.fire_form)

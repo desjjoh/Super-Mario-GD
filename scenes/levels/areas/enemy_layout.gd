@@ -35,10 +35,7 @@ func _draw() -> void:
 	if tile_set.get_custom_data_layer_by_name("entity_id") < 0:
 		return
 	var tile_size := Vector2(tile_set.tile_size)
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	var area := ancestor as BaseLevelArea
+	var area := BaseLevelArea.containing(get_parent())
 	var area_y := area.global_position.y if area != null else 0.0
 	for cell in get_used_cells():
 		var tile := get_cell_tile_data(cell)

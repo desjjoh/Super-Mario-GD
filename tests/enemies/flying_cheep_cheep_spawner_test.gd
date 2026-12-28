@@ -2,6 +2,7 @@ extends Node
 
 signal tick_finished
 
+const Launch = preload("res://scenes/entities/spawners/flying_cheep_cheep_launch.gd")
 const SANDBOX := preload("res://tests/fixtures/flying_cheep_cheep_spawner_sandbox.tscn")
 const STAGE := preload("res://scenes/levels/worlds/world 2/2-3.tscn")
 const STEP := 1.0 / 60.0
@@ -27,6 +28,7 @@ func _ready() -> void:
 	ticks += _compare_stream("fast", 0, STAGE)
 	_check_slots()
 	_check_lifecycle()
+	_check_completion()
 	_check_submerged_entry()
 	await _check_runtime()
 	await _check_submerged_runtime()
@@ -68,13 +70,23 @@ func _reserve(level: BaseLevel) -> Node:
 
 func _compare_spawn_choices() -> int:
 	var rows := _rows("spawn_mesen.csv", 9)
+	assert(rows.size() == 28)
 	for row: PackedStringArray in rows:
+		var speed_x := int(row[1]) / 16.0 * 60.0
+		var sample := PackedByteArray([int(row[2]), int(row[3]), int(row[4])])
+		var expected_origin := Vector2(int(row[5]), int(row[6]))
+		var expected_velocity := Vector2(int(row[7]) / 16.0, -5)
+		var launch := Launch.calculate(136.0, speed_x, 0.0, sample)
+		assert(launch.origin == expected_origin, row[0])
+		assert(launch.velocity == expected_velocity, row[0])
+		assert(Launch.get_delay(sample) == int(row[8]), row[0])
+
 		var source := _fixture()
-		source._level.player.motion_values.velocity.x = int(row[1]) / 16.0 * 60.0
-		assert(source._try_spawn(0, PackedByteArray([int(row[2]), int(row[3]), int(row[4])])))
+		source._level.player.motion_values.velocity.x = speed_x
+		assert(source._try_spawn(0, sample))
 		var fish: FlyingCheepCheep = source._fish_slots.keys()[0]
-		assert(fish.global_position == Vector2(int(row[5]), int(row[6])), row[0])
-		assert(fish.launch_velocity == Vector2(int(row[7]) / 16.0, -5), row[0])
+		assert(fish.global_position == expected_origin, row[0])
+		assert(fish.launch_velocity == expected_velocity, row[0])
 		assert(source._remaining == int(row[8]), row[0])
 		assert(not fish.is_physics_processing())
 		source._finish_tick()
@@ -201,7 +213,7 @@ func _check_lifecycle() -> void:
 	source._finish_tick()
 	var remaining := source._remaining
 	var level := source._level
-	for flag in ["death_in_progress", "completion_in_progress", "transition_in_progress", "is_shutdown"]:
+	for flag in ["death_in_progress", "transition_in_progress", "is_shutdown"]:
 		level.set(flag, true)
 		source._physics_process(STEP)
 		source._finish_tick()
@@ -217,6 +229,20 @@ func _check_lifecycle() -> void:
 	source._physics_process(STEP)
 	assert(source._remaining == remaining)
 	level.set_physics_process(true)
+	var mario := level.player as Mario
+	source._clock.task = 3
+	level.area_transport.enemy_spawns_held = true
+	source._physics_process(STEP)
+	source._finish_tick()
+	level.area_transport.enemy_spawns_held = false
+	mario.form_presentation.active = true
+	source._physics_process(STEP)
+	source._finish_tick()
+	mario.form_presentation.active = false
+	assert(source._remaining == remaining and source._clock.task == 3)
+	source._physics_process(STEP)
+	source._finish_tick()
+	assert(source._remaining == remaining - 1 and source._clock.task == 2)
 	# Stop spawning without deleting already flying fish.
 	source.stop_column = 1
 	source._queue_column(1)
@@ -231,6 +257,35 @@ func _check_lifecycle() -> void:
 	assert(not source._active and source._fish_slots.is_empty())
 	assert(source._slot_fractions == [Vector2i.ZERO, Vector2i.ZERO, Vector2i.ZERO])
 	source._level.free()
+
+
+func _check_completion() -> void:
+	var game := preload("res://tests/fixtures/silent_game.tscn").instantiate()
+	game.stages.assign([STAGE])
+	add_child(game)
+	var level := GameHandler.current_level
+	var source := level.world_objects.get_node("FlyingCheepCheepSpawner") as FlyingCheepCheepSpawner
+	# Start the real stream before the flagpole claims completion.
+	var camera := level.active_area.get_node("Camera2D") as LevelCamera
+	camera.position.x = 256 + 128
+	source._physics_process(STEP)
+	source._finish_tick()
+	var remaining := source._remaining
+	assert(remaining > 0)
+	var ending := level.ending_presentation as FlagpoleEndingPresentation
+	var pole := level.area_content.find_layout_entity(level.active_area, &"flagpole", ending.flagpole_cell)
+	var started := level.begin_ending(ending, level.player, pole)
+	assert(started and level.completion_in_progress and level.ending_in_progress)
+	source._clock.task = 3
+	source._physics_process(STEP)
+	source._finish_tick()
+	assert(source._remaining == remaining and source._clock.task == 3)
+	level.cancel_ending()
+	assert(not level.completion_in_progress and GameHandler.flow == GameHandler.GameFlow.PLAYING)
+	source._physics_process(STEP)
+	source._finish_tick()
+	assert(source._remaining == remaining - 1 and source._clock.task == 2)
+	game.free()
 
 
 func _check_runtime() -> void:

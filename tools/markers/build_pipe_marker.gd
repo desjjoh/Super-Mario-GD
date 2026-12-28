@@ -1,6 +1,6 @@
 extends SceneTree
 
-const PREVIEW := preload("res://scripts/marker_preview.gd")
+const PREVIEW := preload("res://tools/markers/marker_preview.gd")
 
 
 ## Pack exact source pixels into the two paintable 2x2 marker previews.

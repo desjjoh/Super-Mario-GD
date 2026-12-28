@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="MarioForm" format=3 uid="uid://vehrckrp5rsd"]
 
-[ext_resource type="Script" uid="uid://1ugsbwr6iakt" path="res://scripts/player/mario_form.gd" id="script"]
+[ext_resource type="Script" uid="uid://1ugsbwr6iakt" path="res://scripts/player/forms/mario_form.gd" id="script"]
 [ext_resource type="Texture2D" uid="uid://pmxr8r0sm4a6" path="res://assets/player/mario + luigi (fire)/fire-mario.png" id="sheet"]
 
 [sub_resource type="AtlasTexture" id="climb0"]

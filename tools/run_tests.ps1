@@ -35,7 +35,9 @@ try {
 
     foreach ($scene in $testScenes) {
         $scenePath = 'res://' + $scene.FullName.Substring($projectRoot.Length + 1).Replace('\', '/')
-        $output = & $enginePath --headless --path $projectRoot $scenePath --max-fps 60 --quit-after 1800 --log-file (Join-Path $logDirectory ($scene.BaseName + '.log')) 2>&1 |
+        # Long stage sequences and swim traces need more frames at normal speed.
+        $frameLimit = if ($scene.BaseName -in @('castle_rescue_test', 'pipe_opening_test', 'swimming_test')) { 7200 } else { 1800 }
+        $output = & $enginePath --headless --path $projectRoot $scenePath --max-fps 60 --quit-after $frameLimit --log-file (Join-Path $logDirectory ($scene.BaseName + '.log')) 2>&1 |
             ForEach-Object { $_.ToString() }
         $engineExitCode = $LASTEXITCODE
         $passed = $output -match '^(PASS:|[A-Za-z0-9_]+_test: PASS$)'

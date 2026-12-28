@@ -1,6 +1,6 @@
 extends SceneTree
 ## Rebuild all flagpole stamps from the authored tiles and flag sprite.
-const PREVIEW := preload("res://scripts/marker_preview.gd")
+const PREVIEW := preload("res://tools/markers/marker_preview.gd")
 
 
 func _initialize() -> void:

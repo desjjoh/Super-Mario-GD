@@ -16,7 +16,7 @@ static func snapshot(level: BaseLevel) -> Array:
 		GameHandler.animation_clock.tick_count,
 		GameHandler.time_remaining,
 		GameHandler.player_status.score,
-		level.death_sequence._elapsed,
+		level.death_sequence.elapsed,
 		level.area_transport._transport_phase,
 		level.ending_presentation.phase if level.ending_presentation != null else -1,
 	]

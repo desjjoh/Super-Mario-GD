@@ -3,13 +3,12 @@ class_name FlyingCheepCheepSpawner
 extends Node2D
 ## One placed stream; the registry owns slots and this source owns wave policy.
 
+const EnemySpawnPolicy = preload("res://scenes/entities/spawners/enemy_spawn_policy.gd")
+const Launch = preload("res://scenes/entities/spawners/flying_cheep_cheep_launch.gd")
 const FISH := preload("res://scenes/entities/enemies/cheep_cheep/flying_cheep_cheep.tscn")
 const SUBMERGED := preload("res://scenes/entities/enemies/cheep_cheep/submerged_cheep_cheep.tscn")
 const COLUMN_CLOCK := preload("res://scenes/components/interactions/scrolled_column_clock.gd")
 const SLOT_END := 3
-const DELAYS := [16, 96, 32, 72]
-const SPEEDS := [14, 5, 6, 14, 28, 32, 16, 12, 30, 34, 24, 20]
-const OFFSETS := [128, 48, 64, 128, 48, 80, 80, 112, 32, 64, 128, 160, 112, 64, 144, 104]
 
 ## Map columns are relative to this marker. One column is 16 pixels.
 @export_range(0, 1000) var start_column := 0:
@@ -57,10 +56,7 @@ class TriggerClock extends Node:
 
 
 func _ready() -> void:
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	_area = ancestor as BaseLevelArea
+	_area = BaseLevelArea.containing(get_parent())
 	if Engine.is_editor_hint():
 		set_physics_process(false)
 		set_notify_transform(true)
@@ -76,20 +72,8 @@ func _ready() -> void:
 	add_child(trigger_clock)
 
 
-func _can_advance() -> bool:
-	if not is_instance_valid(_area) or not is_instance_valid(_level):
-		return false
-	if (not _area.is_active or not _area.runtime_loaded or not _area.actors_initialized
-		or _area.actors_suspended or _level.is_shutdown or _level.death_in_progress
-		or _level.completion_in_progress or _level.transition_in_progress
-		or _level.area_transport.enemy_spawns_held or not _level.is_physics_processing()):
-		return false
-	var mario := _level.player as Mario
-	return not is_instance_valid(mario) or not mario.form_presentation.active
-
-
 func _camera_left() -> int:
-	var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+	var view := _area.get_visible_region()
 	return floori(view.position.x - _area.global_position.x)
 
 
@@ -101,7 +85,7 @@ func _initialize() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if not _can_advance():
+	if not EnemySpawnPolicy.can_advance(_level, _area):
 		return
 	if not _initialized:
 		_initialize()
@@ -128,7 +112,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _finish_tick() -> void:
-	if not _can_advance():
+	if not EnemySpawnPolicy.can_advance(_level, _area):
 		return
 	# A retiring actor cannot reuse its own slot in the same NES enemy pass.
 	for actor in _retiring:
@@ -156,29 +140,25 @@ func _queue_column(column: int) -> void:
 
 
 func _try_spawn(slot: int, sample: PackedByteArray) -> bool:
-	_remaining = DELAYS[sample[1] & 3]
+	_remaining = Launch.get_delay(sample)
 	if slot >= SLOT_END:
 		return false
 	var player := _level.player
 	if not is_instance_valid(player):
 		return false
-	var speed := roundi(player.motion_values.velocity.x / 60.0 * 16.0) & 0xff
-	var group := 0 if speed == 0 else 4 if speed < 25 else 8
-	var speed_index: int = group + (sample[0] & 3)
-	var position_index := speed_index
-	if speed == 0 and (sample[1] & 3) != 0:
-		position_index = sample[2] & 15
-	var toward_left := speed == 0 and (position_index & 2) != 0
-	var horizontal := int(SPEEDS[speed_index]) * (-1 if toward_left else 1)
-	var displacement := int(OFFSETS[position_index]) * (1 if (position_index & 2) != 0 else -1)
-	var origin := Vector2(floorf(player.body.global_position.x - 8.0) + displacement,
-		_area.global_position.y + 248.0)
+	var launch := Launch.calculate(
+		player.body.global_position.x, player.motion_values.velocity.x, _area.global_position.y, sample
+	)
+	return _spawn_fish(slot, launch)
+
+
+func _spawn_fish(slot: int, launch: Launch.Result) -> bool:
 	var fish := FISH.instantiate() as FlyingCheepCheep
 	if not _level.try_claim_spawn_slot(&"enemy", fish):
 		fish.free()
 		return false
-	fish.position = to_local(origin)
-	fish.launch_velocity = Vector2(horizontal / 16.0, -5)
+	fish.position = to_local(launch.origin)
+	fish.launch_velocity = launch.velocity
 	fish.initial_horizontal_fraction = _slot_fractions[slot].x
 	fish.initial_vertical_fraction = _slot_fractions[slot].y
 	fish.visual_theme = _area.theme
@@ -196,7 +176,7 @@ func _try_submerged_entry(slot: int) -> bool:
 	if _submerged_attempted or submerged_swimmer_origin.x < 0.0:
 		return false
 	var origin := to_global(submerged_swimmer_origin)
-	var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+	var view := _area.get_visible_region()
 	var right := floorf(view.end.x) - 1.0
 	if origin.x < right:
 		_submerged_attempted = true

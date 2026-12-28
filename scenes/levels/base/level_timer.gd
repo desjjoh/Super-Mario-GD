@@ -5,37 +5,42 @@ extends Node
 signal expired
 signal hurry_started
 
+const COUNTDOWN = preload("res://scripts/timing/countdown_timer.gd")
 const TICKS_PER_UNIT := 24
 const HURRY_THRESHOLD := 100
 
-var ticks_remaining: int = TICKS_PER_UNIT
-var has_expired := false
-var is_hurry := false
-var _last_tick := -1
+# Zero stays on the HUD for one full unit before timeout.
+var _countdown := COUNTDOWN.new(TICKS_PER_UNIT, HURRY_THRESHOLD, false)
+
+var ticks_remaining: int:
+	get:
+		return _countdown.ticks_remaining
+	set(value):
+		_countdown.ticks_remaining = value
+
+var has_expired: bool:
+	get:
+		return _countdown.has_expired
+	set(value):
+		_countdown.has_expired = value
+
+var is_hurry: bool:
+	get:
+		return _countdown.is_warning
+	set(value):
+		_countdown.is_warning = value
 
 
 func start(tick: int, timer_enabled: bool = true) -> void:
-	ticks_remaining = TICKS_PER_UNIT
-	_last_tick = tick
-	has_expired = false
-	var time := GameHandler.time_remaining
-	is_hurry = timer_enabled and time > 0 and time < HURRY_THRESHOLD
+	_countdown.start(tick, GameHandler.time_remaining, timer_enabled)
 
 
 func advance(tick: int) -> void:
-	if has_expired or tick == _last_tick:
-		return
-	_last_tick = tick
-	ticks_remaining -= 1
-	if ticks_remaining > 0:
-		return
-	ticks_remaining = TICKS_PER_UNIT
-	if GameHandler.time_remaining == 0:
-		has_expired = true
-		expired.emit()
-	else:
-		var starts_hurry := not is_hurry and GameHandler.time_remaining == HURRY_THRESHOLD
-		is_hurry = is_hurry or starts_hurry
+	var step := _countdown.advance(tick, GameHandler.time_remaining)
+	# Session observers see the new hurry state before the warning cue.
+	if step.decrement:
 		GameHandler.time_remaining -= 1
-		if starts_hurry:
-			hurry_started.emit()
+	if step.warning_started:
+		hurry_started.emit()
+	if step.expired:
+		expired.emit()

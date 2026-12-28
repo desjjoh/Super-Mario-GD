@@ -1,6 +1,8 @@
 extends Node
 ## Global game ownership and in-memory session data. No disk persistence yet.
 
+const ProgressStore = preload("res://scripts/levels/area_progress_store.gd")
+
 enum GameFlow { DETACHED, TITLE, STARTING, PLAYING, GAME_OVER, COMPLETING }
 enum PlayerCharacter { MARIO, LUIGI }
 
@@ -61,8 +63,7 @@ var timer_enabled: bool = true:
 		session_value_changed.emit(&"timer_enabled", value)
 
 var _session: Dictionary[StringName, Variant] = {}
-var _progress_level_key: String = ""
-var _area_progress: Dictionary = {}
+var _area_progress := ProgressStore.new()
 var _loading: bool = false
 var animation_clock := CosmeticAnimationClock.new()
 # Load the coordinator at runtime: it refers back to GameHandler/BaseLevel.
@@ -76,19 +77,19 @@ var _current_level_scene: PackedScene
 
 func _ready() -> void:
 	player_status.changed_value.connect(_on_player_status_changed)
-	transitions = load("res://scripts/handlers/transition_coordinator.gd").new()
+	transitions = load("res://scripts/transitions/transition_coordinator.gd").new()
 	animation_clock.name = "AnimationClock"
 	add_child(animation_clock)
 	transitions.name = "Transitions"
 	add_child(transitions)
 	transitions.finished.connect(_on_transition_finished)
-	title_flow = load("res://scripts/handlers/title_flow.gd").new()
+	title_flow = load("res://scripts/session/title_flow.gd").new()
 	title_flow.name = "TitleFlow"
 	add_child(title_flow)
-	stage_flow = load("res://scripts/handlers/stage_flow.gd").new()
+	stage_flow = load("res://scripts/session/stage_flow.gd").new()
 	stage_flow.name = "StageFlow"
 	add_child(stage_flow)
-	pause_controller = load("res://scripts/handlers/pause_controller.gd").new()
+	pause_controller = load("res://scripts/session/pause_controller.gd").new()
 	pause_controller.name = "PauseController"
 	add_child(pause_controller)
 
@@ -264,35 +265,28 @@ func _reset_player_status() -> void:
 
 ## Select one logical level. Same-level scene recreation preserves its areas.
 func select_level_progress(level_key: String, force_reset: bool = false) -> void:
-	if force_reset or _progress_level_key != level_key:
-		_area_progress.clear()
-		_progress_level_key = level_key
+	_area_progress.select_level(level_key, force_reset)
 
 
 func clear_level_progress() -> void:
 	_area_progress.clear()
-	_progress_level_key = ""
 
 
 func store_area_progress(
 	level_key: String, area_id: StringName, data: Dictionary, source: BaseLevel = null
 ) -> void:
-	if level_key != _progress_level_key:
-		return
+	# A retired instance can share the current level's key after a restart.
 	if source != null and is_instance_valid(current_level) and source != current_level:
 		return
-	_area_progress[area_id] = data.duplicate(true)
+	_area_progress.store_area(level_key, area_id, data)
 
 
 func get_area_progress(level_key: String, area_id: StringName) -> Dictionary:
-	if level_key != _progress_level_key:
-		return {}
-	return (_area_progress.get(area_id, {}) as Dictionary).duplicate(true)
+	return _area_progress.get_area(level_key, area_id)
 
 
 func forget_area_progress(level_key: String) -> void:
-	if level_key == _progress_level_key:
-		_area_progress.clear()
+	_area_progress.forget_level(level_key)
 
 
 func restart_after_death(level: BaseLevel, progress_key: String) -> bool:
@@ -374,13 +368,14 @@ func claim_completion(level: BaseLevel) -> bool:
 		return false
 	var expected_game: WeakRef = weakref(current_game)
 	var source: WeakRef = weakref(level)
+	var attempt := level.completion_ticket
 	_set_flow(GameFlow.COMPLETING)
 	if not is_instance_valid(level) or current_level != level or level.is_shutdown or _detaching:
-		stage_flow.finish_completion(false, expected_game, source)
+		stage_flow.finish_completion(false, expected_game, source, attempt)
 		return false
 	level.notify_completion_started()
 	if not is_instance_valid(level) or current_level != level or level.is_shutdown or _detaching:
-		stage_flow.finish_completion(false, expected_game, source)
+		stage_flow.finish_completion(false, expected_game, source, attempt)
 		return false
 	return true
 

@@ -1,13 +1,17 @@
 extends Node
 
 const LEVEL := preload("res://scenes/levels/worlds/world 1/1-4.tscn")
+const GAME := preload("res://tests/fixtures/silent_game.tscn")
 const FINISH := preload("res://tests/fixtures/finish_test.gd")
 const STEP := 1.0 / 60.0
 
 
 func _ready() -> void:
-	var level := LEVEL.instantiate() as BaseLevel
-	add_child(level)
+	var game := GAME.instantiate()
+	game.process_mode = Node.PROCESS_MODE_PAUSABLE
+	game.stages.assign([LEVEL])
+	add_child(game)
+	var level := GameHandler.current_level
 	level.set_physics_process(false)
 	level.player.set_physics_process(false)
 	var area := level.active_area
@@ -72,10 +76,14 @@ func _ready() -> void:
 	assert(breath.projectile_target_bounds() == Rect2(2191, 116, 4, 4))
 	assert(not breath.receive_hit(EntityHit.new(level.player, &"fireball", Vector2.RIGHT)))
 	assert(is_instance_valid(early) and source.get_child_count() == 2)
-	level.completion_in_progress = true
+	var bridge := level.world_objects.get_node("CastleBridge") as CastleBridge
+	assert(not level.completion_in_progress)
+	bridge.axe.touch(level.player)
+	assert(level.completion_in_progress and level.ending_in_progress)
+	assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
 	source._physics_process(STEP)
 	assert(early.is_queued_for_deletion() and breath.is_queued_for_deletion())
-	level.queue_free()
+	game.queue_free()
 	await get_tree().process_frame
 	print("PASS: Bowser flame spawn, shared timer, handoff, and Mesen motion.")
 	await FINISH.finish(get_tree())

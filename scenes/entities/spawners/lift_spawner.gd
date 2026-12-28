@@ -61,7 +61,7 @@ func update_activity(_wake_region: Rect2, _sleep_region: Rect2, theme: AreaTheme
 		for offset in initial_offsets:
 			_spawn_lift(clampi(offset, 0, CYCLE_HEIGHT - 1) * direction, theme)
 		return
-	var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+	var view := _area.get_visible_region()
 	var outside_lane := x < view.position.x - 73.0 or x >= view.end.x + 72.0
 	for child in get_children():
 		var lift := child as MovingLift

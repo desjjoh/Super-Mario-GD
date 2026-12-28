@@ -6,7 +6,7 @@
 [ext_resource type="TileSet" uid="uid://css6al2yclqkl" path="res://assets/tileset/entity_layout.tres" id="4"]
 [ext_resource type="TileSet" uid="uid://mvsib0q06hhk" path="res://assets/tileset/enemy_layout.tres" id="enemy_markers"]
 
-[ext_resource type="Script" path="res://scripts/player/player_palette.gd" id="fire_palette_script"]
+[ext_resource type="Script" path="res://scripts/player/forms/player_palette.gd" id="fire_palette_script"]
 [ext_resource type="Resource" path="res://assets/player/forms/fire_palettes/palette_2.tres" id="fire_2"]
 [ext_resource type="Resource" path="res://assets/player/forms/fire_palettes/palette_3.tres" id="fire_3"]
 [ext_resource type="Resource" path="res://assets/player/forms/fire_palettes/palette_4.tres" id="fire_4"]

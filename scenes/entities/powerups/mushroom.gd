@@ -30,10 +30,7 @@ var _launch_presentation := (
 func _ready() -> void:
 	super()
 	$Body/BlockHitReceiver.hit_handler = _on_block_hit
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	_area = ancestor as BaseLevelArea
+	_area = BaseLevelArea.containing(get_parent())
 	if is_instance_valid(_level):
 		_level.ignore_player_body(body)
 

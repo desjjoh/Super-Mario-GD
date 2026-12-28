@@ -12,10 +12,7 @@ func enter() -> void:
 	var enemy := entity as BaseEnemy
 	enemy.body.velocity = Vector2.ZERO
 	_origin_y = enemy.body.global_position.y
-	var ancestor := enemy.get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	var area := ancestor as BaseLevelArea
+	var area := BaseLevelArea.containing(enemy.get_parent())
 	var area_y := area.global_position.y if area != null else 0.0
 	_center_y = OSCILLATION.center_for(_origin_y - area_y)
 	_motion = OSCILLATION.new()

@@ -11,6 +11,10 @@ func _ready() -> void:
 	source._level.free()
 
 	source = _spawn_fixture()
+	_check_lifecycle(source)
+	source._level.free()
+
+	source = _spawn_fixture()
 	_check_cadence(source)
 	source._level.free()
 
@@ -57,6 +61,34 @@ func _check_slot_limit(source: SwimmingCheepCheepSpawner) -> void:
 	source._physics_process(STEP)
 	assert(source.get_child_count() == 1 and source._remaining == 32)
 	assert(level.spawn_registry.get_slot(&"enemy", source.get_child(0)) == 1)
+
+
+func _check_lifecycle(source: SwimmingCheepCheepSpawner) -> void:
+	var level := source._level
+	var area := source._area
+	var mario := level.player as Mario
+	source._physics_process(STEP)
+	var heights := source._used_heights
+	assert(heights != 0 and source._remaining == 32)
+	level.area_transport.enemy_spawns_held = true
+	source._physics_process(STEP)
+	level.area_transport.enemy_spawns_held = false
+	mario.form_presentation.active = true
+	source._physics_process(STEP)
+	mario.form_presentation.active = false
+	area.swimming_enabled = false
+	source._physics_process(STEP)
+	area.swimming_enabled = true
+	assert(source._remaining == 32 and source._used_heights == heights)
+	source._physics_process(STEP)
+	assert(source._remaining == 31)
+	for flag in ["is_active", "runtime_loaded"]:
+		area.set(flag, false)
+		source._physics_process(STEP)
+		assert(source._remaining == 0 and source._used_heights == 0)
+		area.set(flag, true)
+		source._physics_process(STEP)
+		assert(source._remaining == 32 and source._used_heights != 0)
 
 
 func _check_cadence(source: SwimmingCheepCheepSpawner) -> void:

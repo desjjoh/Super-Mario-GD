@@ -86,12 +86,7 @@ func _ready() -> void:
 	assert(mushroom._emergence_remaining < emergence_remaining)
 	assert(popup.position != popup_position)
 	start_event(false)
-	for property in [
-		&"death_in_progress",
-		&"transition_in_progress",
-		&"completion_in_progress",
-		&"ending_in_progress"
-	]:
+	for property in [&"death_in_progress", &"transition_in_progress"]:
 		level.set(property, true)
 		assert(GameHandler.request_pause_toggle())
 		assert(GameHandler.request_pause_toggle())
@@ -99,17 +94,32 @@ func _ready() -> void:
 	level.area_transport.pending = true
 	assert(pause.can_pause())
 	level.area_transport.pending = false
-	GameHandler._set_flow(GameHandler.GameFlow.COMPLETING)
-	assert(GameHandler.request_pause_toggle())
-	assert(GameHandler.request_pause_toggle())
-	GameHandler.transitions.busy = true
+	var ending := level.ending_presentation as FlagpoleEndingPresentation
+	var pole := level.area_content.find_layout_entity(level.active_area, &"flagpole", ending.flagpole_cell)
+	var started := level.begin_ending(ending, level.player, pole)
+	assert(started and level.completion_in_progress and level.ending_in_progress)
+	assert(GameHandler.request_pause_toggle() and GameHandler.is_paused)
+	assert(GameHandler.request_pause_toggle() and not GameHandler.is_paused)
+	level.cancel_ending()
+	assert(not level.completion_in_progress and not level.ending_in_progress)
+
+	# Direct completion allows pause until the transition takes ownership.
+	game.transitions_enabled = true
+	level.completion_started.connect(func():
+		assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+		assert(level.completion_in_progress and not level.ending_in_progress)
+		assert(GameHandler.request_pause_toggle() and GameHandler.is_paused)
+		assert(GameHandler.request_pause_toggle() and not GameHandler.is_paused)
+	, CONNECT_ONE_SHOT)
+	var accepted := level.on_complete()
+	assert(accepted and level.completion_dispatched and GameHandler.transitions.busy)
 	assert(not pause.can_pause())
-	GameHandler.transitions.busy = false
+	GameHandler.transitions.cancel()
+	assert(not level.completion_in_progress and GameHandler.flow == GameHandler.GameFlow.PLAYING)
 	GameHandler._set_flow(GameHandler.GameFlow.TITLE)
 	assert(not pause.can_pause())
 	GameHandler._set_flow(GameHandler.GameFlow.PLAYING)
 	assert(GameHandler.request_pause_toggle())
-	game.transitions_enabled = true
 	assert(GameHandler.transitions.begin(level, func(): return true) > 0)
 	assert(not get_tree().paused and not GameHandler.is_paused)
 	assert(not GameHandler.request_pause_toggle())

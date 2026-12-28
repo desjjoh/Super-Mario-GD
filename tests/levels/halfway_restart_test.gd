@@ -301,6 +301,8 @@ func _spawn_matches(level: BaseLevel, spawn_x: float, camera_left: float) -> boo
 	var camera := get_viewport().get_camera_2d() as LevelCamera
 	return (
 		area.area_id == &"main"
+		and GameHandler.current_player == level.player
+		and level.player.get_parent() == level.players
 		and is_equal_approx(position.x, spawn_x)
 		and absf(position.y - 208.0) < 0.2
 		and is_equal_approx(_camera_left(camera) - area.global_position.x, camera_left)

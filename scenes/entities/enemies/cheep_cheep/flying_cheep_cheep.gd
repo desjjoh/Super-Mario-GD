@@ -25,10 +25,7 @@ var _last_flight_tick := -1
 
 func _ready() -> void:
 	super()
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	_area = ancestor as BaseLevelArea
+	_area = BaseLevelArea.containing(get_parent())
 	_x_fraction = initial_horizontal_fraction
 	vertical.position_fraction = initial_vertical_fraction
 	_speed_units = roundi(launch_velocity.y * 256.0)

@@ -165,6 +165,7 @@ func _check_entry_drop(
 		await tick_finished
 	var swim := player.state_machine.current_state as MarioSwimState
 	assert(swim != null)
+	var level := GameHandler.current_level
 	var trace := FileAccess.open(ENTRY_TRACE, FileAccess.READ)
 	assert(trace != null)
 	trace.get_csv_line()
@@ -172,6 +173,11 @@ func _check_entry_drop(
 		var row := trace.get_csv_line()
 		assert(row.size() == 3 and int(row[0]) == frame)
 		assert(player.arrival_control_ticks_remaining == maxi(0, HANDOFF_TICK - frame))
+		# Count from the tick after the opening releases control.
+		var elapsed := maxi(0, frame - HANDOFF_TICK)
+		assert(level.has_started == (frame >= HANDOFF_TICK))
+		assert(level.level_timer.ticks_remaining == LevelTimer.TICKS_PER_UNIT - elapsed % LevelTimer.TICKS_PER_UNIT)
+		assert(GameHandler.time_remaining == level.starting_time - floori(float(elapsed) / LevelTimer.TICKS_PER_UNIT))
 		if frame < HANDOFF_TICK:
 			assert(not player.can_read_controller_input() and bubbles._spawn_ticks == 0)
 		else:

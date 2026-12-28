@@ -85,7 +85,7 @@ func advance() -> void:
 	_speed += GRAVITY
 	if _speed >= FALL_CAP and (_speed & 0xff) >= 0x80:
 		_speed = FALL_CAP
-	var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+	var view := _area.get_visible_region()
 	var can_hit_terrain := global_position.y >= view.position.y + 24
 	if can_hit_terrain and _hits_projectile_barrier():
 		_begin_burst()
