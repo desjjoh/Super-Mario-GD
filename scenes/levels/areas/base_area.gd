@@ -51,6 +51,12 @@ var _transport_cells: Dictionary[Vector2i, StringName] = {}
 @export var swimming_enabled := false
 
 
+## Finds the nearest area, including the starting node itself.
+static func containing(node: Node) -> BaseLevelArea:
+	while node != null and not node is BaseLevelArea:
+		node = node.get_parent()
+	return node as BaseLevelArea
+
 
 func _ready() -> void:
 	set_process(Engine.is_editor_hint())
@@ -311,10 +317,14 @@ func get_activity_region(sleep_region: bool) -> Rect2:
 	return Rect2(camera.global_position - size / 2.0, size).grow(margin)
 
 
+## Keep the original buffer arithmetic before callers round to individual pixels.
+func get_visible_region(wake_region: Rect2 = get_activity_region(false)) -> Rect2:
+	return wake_region.grow(-activation_buffer)
+
+
 ## Last visible NES pixel, with the ordinary enemy parser's 16px column rounding.
-func get_enemy_spawn_region() -> Rect2:
-	var region := get_activity_region(false)
-	var view := get_activity_region(false).grow(-activation_buffer)
+func get_enemy_spawn_region(region: Rect2 = get_activity_region(false)) -> Rect2:
+	var view := get_visible_region(region)
 	var right_pixel := floorf(view.end.x) - 1.0
 	var cutoff := floorf((right_pixel + ENEMY_SPAWN_LOOKAHEAD) / 16.0) * 16.0
 	region.position.x = floorf(view.position.x)
@@ -326,15 +336,16 @@ func get_enemy_group_origin_x() -> float:
 	return floorf(get_activity_region(false).end.x - activation_buffer) - 1.0
 
 
-func enemy_outside_cleanup(enemy: BaseEnemy) -> bool:
-	var view := get_activity_region(false).grow(-activation_buffer)
+func enemy_outside_cleanup(
+	enemy: BaseEnemy,
+	view: Rect2 = get_visible_region(),
+	sleep_region: Rect2 = get_activity_region(true)
+) -> bool:
 	var left := floorf(view.position.x)
 	var right := floorf(view.end.x) - 1.0
 	return (
 		enemy.is_outside_horizontal_cleanup(left, right)
-		or enemy.is_outside_vertical_cleanup(
-			get_activity_region(true).position.y, get_activity_region(true).end.y
-		)
+		or enemy.is_outside_vertical_cleanup(sleep_region.position.y, sleep_region.end.y)
 	)
 
 
@@ -346,6 +357,7 @@ func update_camera_activity() -> void:
 	if Engine.is_editor_hint() or not is_active or not runtime_loaded:
 		return
 	var wake_region := get_activity_region(false)
+	var view := get_visible_region(wake_region)
 	var sleep_region := get_activity_region(true)
 	for id: int in _activity_entities.keys():
 		var entity := _activity_entities[id].get_ref() as BaseEntity
@@ -353,7 +365,7 @@ func update_camera_activity() -> void:
 			_activity_entities.erase(id)
 			continue
 		if entity is BaseEnemy:
-			if enemy_outside_cleanup(entity):
+			if enemy_outside_cleanup(entity, view, sleep_region):
 				entity.remove_offscreen()
 			else:
 				entity.set_activity_suspended(false)
@@ -396,6 +408,7 @@ func initialize_actors(suspended: bool) -> void:
 func _activate_spawners(wake_region: Rect2, sleep_region: Rect2) -> void:
 	var level := BaseLevel.containing(self)
 	var hold_enemies := level != null and level.area_transport.enemy_spawns_held
+	var enemy_region := get_enemy_spawn_region(wake_region)
 	for id: int in _spawners.keys():
 		var spawner := _spawners[id].get_ref() as Node2D
 		if not is_instance_valid(spawner):
@@ -405,7 +418,7 @@ func _activate_spawners(wake_region: Rect2, sleep_region: Rect2) -> void:
 		if enemy_placement and hold_enemies:
 			continue
 		spawner.update_activity(
-			get_enemy_spawn_region() if enemy_placement else wake_region, sleep_region, theme
+			enemy_region if enemy_placement else wake_region, sleep_region, theme
 		)
 
 

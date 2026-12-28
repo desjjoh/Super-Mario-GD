@@ -14,8 +14,8 @@ Verify title startup, keyboard and controller input, area transitions, audio, an
 The game loads the WAVs in `assets/audio/music`. The generators are needed only when rebuilding those assets:
 
 ```powershell
-python scripts/build_music_tracks.py
-python scripts/build_area_music.py
+python tools/music/build_music_tracks.py
+python tools/music/build_area_music.py
 ```
 
 Reimport the files in Godot and run the relevant audio and transition regressions before exporting. The generators share a PCM scale and preserve cue-specific envelopes.

@@ -28,7 +28,7 @@
 [ext_resource type="Resource" uid="uid://b461csymamymg" path="res://assets/player/forms/fire_palettes/palette_3.tres" id="fire_3"]
 [ext_resource type="Resource" uid="uid://c81uarekeqbcv" path="res://assets/player/forms/fire_palettes/palette_5.tres" id="fire_5"]
 [ext_resource type="Resource" uid="uid://cwlkjhw2bwdtk" path="res://assets/player/forms/fire_palettes/palette_6.tres" id="fire_6"]
-[ext_resource type="Script" uid="uid://btb1x05u3u4un" path="res://scripts/player/player_palette.gd" id="fire_palette_script"]
+[ext_resource type="Script" uid="uid://btb1x05u3u4un" path="res://scripts/player/forms/player_palette.gd" id="fire_palette_script"]
 [ext_resource type="Texture2D" uid="uid://bhmfkcm66quc2" path="res://assets/palettes/underground/misc/flagpole-flag.png" id="flag_banner"]
 [ext_resource type="Texture2D" path="res://assets/palettes/underground/misc/flagpole-pole.tres" id="flag_pole"]
 [ext_resource type="Texture2D" path="res://assets/palettes/underground/misc/flagpole-top.tres" id="flag_top"]

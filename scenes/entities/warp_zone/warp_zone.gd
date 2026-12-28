@@ -42,7 +42,7 @@ func _attach_occupants() -> void:
 func _physics_process(_delta: float) -> void:
 	if _area == null or _level == null or _level.active_area != _area or not _level.can_transport():
 		return
-	var camera_left := _area.get_activity_region(false).position.x + _area.activation_buffer
+	var camera_left := _area.get_visible_region().position.x
 	if camera_left < $RevealMarker.global_position.x:
 		return
 	_revealed = true

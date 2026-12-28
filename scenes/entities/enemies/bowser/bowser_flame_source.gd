@@ -101,7 +101,7 @@ func _physics_process(_delta: float) -> void:
 		var spawn_region := _area.get_enemy_spawn_region()
 		_early_started = global_position.x < spawn_region.end.x
 	if _early_started and _early_ticks == 0 and _level.has_spawn_capacity(&"enemy"):
-		var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+		var view := _area.get_visible_region()
 		var height := _pick_height()
 		_spawn(Vector2(floorf(view.end.x) + 31, height), height)
 		_early_ticks = _next_delay() + 32

@@ -237,7 +237,7 @@ def write_area_tracks(folder, suffix, area_lengths, star_lengths):
 
 
 def main():
-    folder = Path(__file__).resolve().parents[1] / "assets" / "audio" / "music"
+    folder = Path(__file__).resolve().parents[2] / "assets" / "audio" / "music"
     folder.mkdir(parents=True, exist_ok=True)
     ground_sections = write_area_tracks(folder, "", NORMAL_LENGTHS, CLEAR_LENGTHS)
     # PipeIntroMusic uses the normal ground lead-in header and plays it once.

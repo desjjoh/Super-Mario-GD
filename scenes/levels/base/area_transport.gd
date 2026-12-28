@@ -2,11 +2,14 @@ class_name AreaTransport
 extends Node
 ## Owns the trip and its callbacks for one level instance.
 
+const Trip = preload("res://scripts/levels/transport/transport_trip.gd")
+const MarioArrival = preload("res://scripts/levels/transport/mario_transport_arrival.gd")
+
 var input_locked: bool = false
 var pending: bool = false
 var enemy_spawns_held := false
 var _transport_state: PlayerTransportState = null
-var _transport_trip: Dictionary = {}
+var _transport_trip: Trip
 var _transport_exiting: bool = false
 var _transport_phase: int = 0
 var _transport_completion_callback: Callable
@@ -115,20 +118,16 @@ func begin(
 		state = source.get_transport_state(traveler)
 		if state == null:
 			return false
-	return _begin_trip(
-		{
-			"stage": stage,
-			"area": weakref(area) if area != null else null,
-			"definition": weakref(definition) if definition != null else null,
-			"area_id": destination.area_id,
-			"target_id": destination.target_id,
-			"source": weakref(source) if source != null else null,
-			"animate": animate_arrival,
-			"use_cover": use_cover
-		},
-		source,
-		state
-	)
+	var trip := Trip.new()
+	trip.stage = stage
+	trip.area = weakref(area) if area != null else null
+	trip.definition = weakref(definition) if definition != null else null
+	trip.area_id = destination.area_id
+	trip.target_id = destination.target_id
+	trip.source = weakref(source) if source != null else null
+	trip.animate = animate_arrival
+	trip.use_cover = use_cover
+	return _begin_trip(trip, source, state)
 
 
 func _can_begin(traveler: BasePlayer, destination: TransportDestination) -> bool:
@@ -156,7 +155,7 @@ func _can_enter_source(source: TransportEntity, traveler: BasePlayer) -> bool:
 	)
 
 
-func _begin_trip(trip: Dictionary, source: TransportEntity, state: PlayerTransportState) -> bool:
+func _begin_trip(trip: Trip, source: TransportEntity, state: PlayerTransportState) -> bool:
 	_transport_trip = trip
 	pending = true
 	_transport_phase += 1
@@ -185,65 +184,57 @@ func _start_transport_state(state: PlayerTransportState) -> void:
 
 func _transport_trip_valid() -> bool:
 	if (
-		_transport_trip.is_empty()
+		_transport_trip == null
 		or not is_instance_valid(level.player)
 		or level.player.is_shutdown
 	):
 		return false
-	if _transport_trip["stage"] == null:
-		var area := (_transport_trip["area"] as WeakRef).get_ref() as BaseLevelArea
-		var definition: Object = (_transport_trip["definition"] as WeakRef).get_ref()
+	if _transport_trip.stage == null:
+		var area := _transport_trip.area.get_ref() as BaseLevelArea
+		var definition: Object = _transport_trip.definition.get_ref()
 		if (
 			not is_instance_valid(area)
 			or not is_instance_valid(definition)
-			or _resolve_area(_transport_trip["area_id"]) != area
-			or _resolve_target(area, _transport_trip["target_id"]) != definition
+			or _resolve_area(_transport_trip.area_id) != area
+			or _resolve_target(area, _transport_trip.target_id) != definition
 		):
 			return false
-	if not _transport_exiting and _transport_trip["source"] != null:
-		var source := (_transport_trip["source"] as WeakRef).get_ref() as TransportEntity
+	if not _transport_exiting and _transport_trip.source != null:
+		var source := _transport_trip.source.get_ref() as TransportEntity
 		return is_instance_valid(source) and not source.is_shutdown
 	return true
 
 
-func _arrival_data(area: BaseLevelArea, target_id: StringName, animate: bool) -> Dictionary:
+func _arrival_data(area: BaseLevelArea, target_id: StringName, animate: bool) -> MarioArrival:
 	var definition := _resolve_target(area, target_id)
+	var arrival := MarioArrival.new()
 	if definition == level.player_spawn:
-		return {
-			"position": level.player_spawn.global_position,
-			"direction": Vector2.ZERO,
-			"distance": 0.0,
-			"state": null,
-			"endpoint": null
-		}
-	if definition is TransportPlacement:
+		arrival.position = level.player_spawn.global_position
+	elif definition is TransportPlacement:
 		var target := area.find_transport_entity(target_id)
 		if target == null:
-			return {}
+			return null
 		var state := target.get_transport_state(level.player)
 		if animate and state == null:
-			return {}
-		return {
-			"position": target.exit_position(),
-			"camera_sprite_x": LevelCamera.LEFT_ARRIVAL_SPRITE_X,
-			"direction": target.exit_direction(),
-			"distance": target.exit_distance,
-			"state": state if animate else null,
-			"endpoint": null
-		}
-	if definition is AreaEndpoint:
-		# Existing standalone spawns remain valid; animated legacy markers adapt to pipe presentation.
-		return {
-			"position": definition.global_position,
-			"camera_sprite_x": definition.camera_sprite_x,
-			"control_lock_ticks": definition.control_lock_ticks,
-			"skip_passed_enemies": definition.skip_passed_enemies,
-			"direction": definition.get_exit_vector(),
-			"distance": definition.exit_distance,
-			"state": level.player.pipe_enter_state if animate and definition.animate_exit else null,
-			"endpoint": definition
-		}
-	return {}
+			return null
+		arrival.position = target.exit_position()
+		arrival.camera_sprite_x = LevelCamera.LEFT_ARRIVAL_SPRITE_X
+		arrival.direction = target.exit_direction()
+		arrival.distance = target.exit_distance
+		arrival.state = state if animate else null
+	elif definition is AreaEndpoint:
+		# Animated legacy markers use the pipe presentation.
+		arrival.position = definition.global_position
+		arrival.camera_sprite_x = definition.camera_sprite_x
+		arrival.control_lock_ticks = definition.control_lock_ticks
+		arrival.skip_passed_enemies = definition.skip_passed_enemies
+		arrival.direction = definition.get_exit_vector()
+		arrival.distance = definition.exit_distance
+		arrival.state = level.player.pipe_enter_state if animate and definition.animate_exit else null
+		arrival.endpoint = definition
+	else:
+		return null
+	return arrival
 
 
 func _on_transport_finished(phase: int) -> void:
@@ -253,11 +244,11 @@ func _on_transport_finished(phase: int) -> void:
 func _finish_transport(phase: int) -> void:
 	if phase != _transport_phase or level.is_shutdown or not pending:
 		return
-	var stage := _transport_trip["stage"] as PackedScene
+	var stage := _transport_trip.stage
 	if stage != null:
 		_finish_stage_warp(stage)
 		return
-	if not _transport_exiting and _transport_trip["use_cover"] and GameHandler.transitions.available():
+	if not _transport_exiting and _transport_trip.use_cover and GameHandler.transitions.available():
 		if (
 			GameHandler.transitions.begin(
 				level,
@@ -356,18 +347,19 @@ func _finish_arrival_animation() -> void:
 
 
 func _arrive_at_destination(under_cover: bool) -> void:
-	var trip := _transport_trip.duplicate()
-	var area := (trip["area"] as WeakRef).get_ref() as BaseLevelArea
+	# Keep the trip alive while disconnecting entry clears the coordinator's reference.
+	var trip := _transport_trip
+	var area := trip.area.get_ref() as BaseLevelArea
 	var was_loaded := area.runtime_loaded
 	level._load_area(area)
-	var arrival := _arrival_data(area, trip["target_id"], trip["animate"])
-	if arrival.is_empty():
+	var arrival := _arrival_data(area, trip.target_id, trip.animate)
+	if arrival == null:
 		if not was_loaded:
 			level._unload_area(area)
 		cancel(true)
 		return
-	var arrival_state := arrival["state"] as PlayerTransportState
-	arrival["through_pipe"] = (
+	var arrival_state := arrival.state
+	arrival.through_pipe = (
 		_transport_state is PlayerPipeEnterState or arrival_state is PlayerPipeEnterState
 	)
 	if _transport_state != null:
@@ -376,20 +368,20 @@ func _arrive_at_destination(under_cover: bool) -> void:
 	input_locked = true
 	enemy_spawns_held = (
 		arrival_state is PlayerPipeEnterState
-		and arrival["direction"] == Vector2.UP
+		and arrival.direction == Vector2.UP
 	)
-	arrival["skip_passed_enemies"] = (
-		not was_loaded and (enemy_spawns_held or arrival.get("skip_passed_enemies", false))
+	arrival.skip_passed_enemies = (
+		not was_loaded and (enemy_spawns_held or arrival.skip_passed_enemies)
 	)
-	if not level._commit_area_arrival(area, trip["target_id"], arrival, under_cover):
+	if not level._commit_area_arrival(area, trip.target_id, arrival, under_cover):
 		cancel(false)
 		return
 	if arrival_state != null:
 		_transport_trip = trip
-		_transport_trip["source"] = null
+		_transport_trip.source = null
 		_transport_exiting = true
 		arrival_state.configure(
-			arrival["position"], arrival["direction"], true, arrival["distance"]
+			arrival.position, arrival.direction, true, arrival.distance
 		)
 		_start_transport_state(arrival_state)
 	else:
@@ -411,7 +403,7 @@ func _disconnect_transport_state() -> void:
 			_transport_state.travel_finished.disconnect(_transport_completion_callback)
 	_transport_state = null
 	_transport_completion_callback = Callable()
-	_transport_trip.clear()
+	_transport_trip = null
 	_transport_exiting = false
 	enemy_spawns_held = false
 

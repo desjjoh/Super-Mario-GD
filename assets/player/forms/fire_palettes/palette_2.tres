@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="PlayerPalette" format=3 uid="uid://brrwbxk3gl6ym"]
 
-[ext_resource type="Script" path="res://scripts/player/player_palette.gd" id="script"]
+[ext_resource type="Script" path="res://scripts/player/forms/player_palette.gd" id="script"]
 [ext_resource type="Texture2D" path="res://assets/player/mario + luigi (starman small)/palette 1.png" id="small_sheet"]
 [ext_resource type="Texture2D" path="res://assets/player/mario + luigi (starman)/palette 1.png" id="super_sheet"]
 

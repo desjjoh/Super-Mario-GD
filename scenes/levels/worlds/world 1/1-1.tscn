@@ -17,8 +17,8 @@
 [ext_resource type="TileSet" uid="uid://b5swkgewllff0" path="res://assets/tileset/underground/enemy_layout.tres" id="28_nd55p"]
 [ext_resource type="PackedScene" path="res://scenes/levels/endings/flagpole_ending.tscn" id="ending"]
 [ext_resource type="PackedScene" path="res://scenes/entities/powerups/one_up_mushroom.tscn" id="one_up_reward"]
-[ext_resource type="Script" uid="uid://cd6coksrndgvl" path="res://scripts/levels/transport_destination.gd" id="transport_destination"]
-[ext_resource type="Script" uid="uid://bw6vhx3gvr1o" path="res://scripts/levels/transport_placement.gd" id="transport_placement"]
+[ext_resource type="Script" uid="uid://cd6coksrndgvl" path="res://scripts/levels/transport/transport_destination.gd" id="transport_destination"]
+[ext_resource type="Script" uid="uid://bw6vhx3gvr1o" path="res://scripts/levels/transport/transport_placement.gd" id="transport_placement"]
 
 [sub_resource type="Resource" id="Destination_secret"]
 script = ExtResource("transport_destination")

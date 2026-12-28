@@ -1,4 +1,4 @@
-extends "res://scripts/states/enemies/koopa_shell_idle_state.gd"
+extends "res://scripts/states/enemies/shell/koopa_shell_idle_state.gd"
 
 const CHAIN_POINTS := [500, 800, 1000, 2000, 4000, 5000, 8000]
 const BLOCK_ROLL_SPEED := 60.0
@@ -41,7 +41,7 @@ func _check_enemy_hits(enemy: BaseEnemy) -> void:
 	var area := level.active_area if is_instance_valid(level) else null
 	if not is_instance_valid(area) or not area.is_ancestor_of(enemy):
 		return
-	var view := area.get_activity_region(false).grow(-area.activation_buffer)
+	var view := area.get_visible_region()
 	var shell_bounds := _screen_contact_box(enemy, view)
 	if shell_bounds.size.y <= 0.0:
 		_touching.clear()

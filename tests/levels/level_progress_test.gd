@@ -14,7 +14,7 @@ func _ready() -> void:
 	var copy := GameHandler.get_area_progress(key, &"probe")
 	copy.collected_coins.clear()
 	assert(GameHandler.get_area_progress(key, &"probe").collected_coins.size() == 1)
-	assert(GameHandler._area_progress.has(&"probe") and not GameHandler._area_progress.has(key))
+	assert(GameHandler.get_area_progress(key, StringName(key)).is_empty())
 	assert(GameHandler.load_level(game.stages[0]))
 	assert(GameHandler.get_area_progress(key, &"probe").used_blocks.size() == 1)
 	var level := GameHandler.current_level
@@ -25,22 +25,18 @@ func _ready() -> void:
 	assert(GameHandler.get_area_progress(key, &"probe").collected_coins.size() == 1)
 	assert(level.request_area_transfer(&"main", &"player_spawn"))
 	await get_tree().process_frame
-	assert(GameHandler._progress_level_key == key)
+	assert(GameHandler.get_area_progress(key, &"probe").used_blocks.size() == 1)
 	# Visit another logical level, then return; the old visit must not resurrect.
 	var previous := GameHandler.current_level
 	var sandbox_scene := load("res://tests/fixtures/sandbox_level.tscn") as PackedScene
 	assert(GameHandler.load_level(sandbox_scene))
-	assert(GameHandler._progress_level_key != key)
+	assert(GameHandler.current_level._progress_key != key)
 	assert(GameHandler.get_area_progress(key, &"probe").is_empty())
 	GameHandler.store_area_progress(key, &"probe", {"stale": true}, previous)
 	assert(GameHandler.get_area_progress(key, &"probe").is_empty())
 	assert(GameHandler.load_level(game.stages[0]))
-	assert(
-		(
-			GameHandler._progress_level_key == key
-			and GameHandler.get_area_progress(key, &"probe").is_empty()
-		)
-	)
+	assert(GameHandler.current_level._progress_key == key)
+	assert(GameHandler.get_area_progress(key, &"probe").is_empty())
 	GameHandler.store_area_progress(key, &"probe", {"stale": true}, previous)
 	assert(
 		GameHandler.get_area_progress(key, &"probe").is_empty(),
@@ -57,7 +53,9 @@ func _ready() -> void:
 	game.free()
 	await get_tree().process_frame
 	GameHandler.clear_session()
-	assert(GameHandler._area_progress.is_empty() and GameHandler._progress_level_key.is_empty())
+	assert(GameHandler._area_progress.is_empty())
+	GameHandler.store_area_progress(test_key, &"probe", {"stale": true})
+	assert(GameHandler.get_area_progress(test_key, &"probe").is_empty())
 	print(
 		"PASS: one-level area store, copied values, same-level/area preservation, different-level reset and stale-source rejection"
 	)

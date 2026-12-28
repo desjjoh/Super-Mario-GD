@@ -161,7 +161,7 @@ HURRY_LEVEL_SCALE = 10 ** (-6.35 / 20)
 
 
 def main():
-    folder = Path(__file__).resolve().parents[1] / "assets" / "audio" / "music"
+    folder = Path(__file__).resolve().parents[2] / "assets" / "audio" / "music"
     folder.mkdir(parents=True, exist_ok=True)
     for name, (lengths, melody, harmony, bass) in TRACKS.items():
         notes = list(decode(melody, lengths))

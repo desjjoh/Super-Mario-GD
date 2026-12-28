@@ -124,7 +124,7 @@ func _compare_defeat(label: String, rows: Array) -> void:
 		blooper.body.global_position = Vector2(134, 119) + Blooper.BODY_OFFSET
 		player.starman.intervals_remaining = 60
 		while Engine.get_physics_frames() % 2 != 0:
-			await get_tree().physics_frame
+			await tick_finished
 		blooper._physics_process(STEP)
 	else:
 		blooper.body.global_position = Vector2(162, 111) + Blooper.BODY_OFFSET

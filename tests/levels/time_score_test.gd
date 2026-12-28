@@ -63,10 +63,12 @@ func _ready() -> void:
 	assert(GameHandler.time_remaining == 13 and completed.is_empty())
 	assert(level.player == null)
 	var ticket := step.current_ticket
+	var phase := level.level_timer.ticks_remaining
 	var hud := game.get_node("UI/HUD")
 	for frame in range(13):
 		await ticks()
 		assert(GameHandler.time_remaining == 12 - frame)
+		assert(level.level_timer.ticks_remaining == phase)
 		assert(GameHandler.player_status.score == 1050 + 50 * frame)
 		assert(hud.get_node("TimeValue").text == "%03d" % (12 - frame))
 		assert(hud.get_node("Score").text == " %06d" % (1050 + 50 * frame))
@@ -84,6 +86,7 @@ func _ready() -> void:
 	GameHandler.set_top_score(1000)
 	await ticks(28)
 	assert(ending.phase == FlagpoleEndingPresentation.Phase.FIREWORKS)
+	assert(level.level_timer.ticks_remaining == phase and not level.timer_expired)
 	ending.fireworks_step.complete(ending.fireworks_step.current_ticket)
 	await ticks(127)
 	assert(GameHandler.flow == GameHandler.GameFlow.TITLE)

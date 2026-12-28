@@ -19,10 +19,30 @@ func wait_idle() -> void:
 
 func notified(level: BaseLevel) -> void:
 	notifications += 1
-	assert(level.completion_in_progress)
+	assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+	assert(level.completion_in_progress and not level.ending_in_progress)
+	assert(not level.completion_dispatched)
 	assert(not level.on_complete())
 	assert(not level.on_death(level.player))
 	assert(not level.can_transport())
+
+
+func _check_rejected_ending(level: BaseLevel) -> void:
+	var ending := level.ending_presentation as FlagpoleEndingPresentation
+	var player := level.player
+	var events: Array[StringName] = []
+	level.completion_started.connect(func():
+		assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+		assert(level.completion_in_progress and level.ending_in_progress)
+		assert(not level.completion_dispatched and not ending.active)
+		events.append(&"claimed")
+	, CONNECT_ONE_SHOT)
+	# A missing pole fails presentation startup after the claim.
+	var accepted := level.begin_ending(ending, player, null)
+	assert(not accepted and events == [&"claimed"])
+	assert(not level.completion_in_progress and not level.ending_in_progress)
+	assert(not level.completion_dispatched and level.player == player)
+	assert(GameHandler.flow == GameHandler.GameFlow.PLAYING and level.can_transport())
 
 
 func make_game(animated: bool, sandbox_scene: PackedScene) -> Node:
@@ -54,6 +74,9 @@ func _ready() -> void:
 		assert(GameHandler.current_stage_index == 0)
 		var level := GameHandler.current_level
 		assert(not level.completion_in_progress)
+		_check_rejected_ending(level)
+		var stale_operation: Callable
+		var stale_finish: Callable
 		if animated:
 			# A rejected coordinator transaction must leave the same level playable.
 			definition.minimum_frames = 0
@@ -63,12 +86,16 @@ func _ready() -> void:
 			definition.minimum_frames = 2
 			assert(level.on_complete())
 			assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+			assert(level.completion_dispatched and not level.ending_in_progress)
 			assert(level.player.gameplay_suspended and not ControllerHandler.enabled)
+			stale_operation = director._operation
+			stale_finish = director._callback
 			director.cancel()
 			await ticks()
 			assert(GameHandler.current_level == level and GameHandler.current_stage_index == 0)
 			assert(GameHandler.flow == GameHandler.GameFlow.PLAYING)
 			assert(not level.completion_in_progress and not level.player.gameplay_suspended)
+			assert(not level.completion_dispatched)
 		GameHandler.set_top_score(987654)
 		GameHandler.set_session_value(&"run_probe", "clear me on title")
 		GameHandler.set_score(1234)
@@ -79,6 +106,14 @@ func _ready() -> void:
 		GameHandler.store_area_progress(key, &"probe", {"used": true}, level)
 		level.completion_started.connect(notified.bind(level))
 		assert(level.on_complete())
+		if animated:
+			# Neither callback from the cancelled attempt may affect this retry.
+			var retry := level.completion_ticket
+			assert(not stale_operation.call())
+			stale_finish.call(false)
+			assert(GameHandler.current_level == level and GameHandler.current_stage_index == 0)
+			assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+			assert(level.completion_ticket == retry and level.completion_dispatched)
 		await wait_idle()
 		assert(GameHandler.current_stage_index == 1)
 		assert(GameHandler.flow == GameHandler.GameFlow.PLAYING)
@@ -129,6 +164,7 @@ func _ready() -> void:
 	assert(not warp_source.on_complete(null, BaseLevel.CompletionMode.WARP))
 	assert(warp_source.on_complete(warp_game.stages[1], BaseLevel.CompletionMode.WARP))
 	assert(warp_source.completion_mode == BaseLevel.CompletionMode.WARP)
+	assert(warp_source.completion_dispatched and not warp_source.ending_in_progress)
 	assert(director._definition.id == &"level")
 	await wait_idle()
 	assert(GameHandler.current_stage_index == 1)

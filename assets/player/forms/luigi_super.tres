@@ -4,7 +4,7 @@
 [ext_resource type="Texture2D" path="res://assets/player/luigi (super)/luigi-idle.tres" id="idle"]
 [ext_resource type="Texture2D" path="res://assets/player/luigi (super)/luigi-intermediate.tres" id="intermediate"]
 [ext_resource type="Texture2D" path="res://assets/player/luigi (super)/luigi-jump.tres" id="jump"]
-[ext_resource type="Script" uid="uid://1ugsbwr6iakt" path="res://scripts/player/mario_form.gd" id="script"]
+[ext_resource type="Script" uid="uid://1ugsbwr6iakt" path="res://scripts/player/forms/mario_form.gd" id="script"]
 [ext_resource type="Texture2D" uid="uid://b1e2b0p1aniib" path="res://assets/player/luigi (super)/luigi.png" id="sheet"]
 [ext_resource type="Texture2D" path="res://assets/player/luigi (super)/luigi-slide.tres" id="slide"]
 

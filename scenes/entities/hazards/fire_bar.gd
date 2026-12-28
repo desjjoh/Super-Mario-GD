@@ -43,10 +43,7 @@ func _ready() -> void:
 	# Sample after BaseLevel moves the camera and clamps the player.
 	process_physics_priority = 105
 	_level = BaseLevel.containing(self)
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	_area = ancestor as BaseLevelArea
+	_area = BaseLevelArea.containing(get_parent())
 	for index in range(length + 1):
 		var segment := Sprite2D.new()
 		segment.texture = ART
@@ -62,7 +59,7 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if is_shutdown or gameplay_suspended or activity_suspended or not is_instance_valid(_area):
 		return
-	var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+	var view := _area.get_visible_region()
 	var mario := _level.player as Mario if is_instance_valid(_level) else null
 	# Keep sampling while the pivot is outside the view so entry uses the previous frame.
 	var probe_x := _sample_player_probe_x(mario, view)

@@ -49,12 +49,13 @@ Super now supports standing probes, crouching, crouch jumping, and reference-sty
 
 ## Rebuild paint-marker previews
 
-Castle and flagpole builders read their authored scene TileMaps; pipe builders use their atlas resources. All three rebuild Overworld, Underground, and Castle previews through `scripts/marker_preview.gd`.
+Castle and flagpole builders read their authored scene TileMaps. Pipe and springboard builders use the source artwork and theme atlases. All four share `tools/markers/marker_preview.gd` and cover Overworld, Underground, Castle and Underwater.
 
 ```powershell
-& 'C:/path/to/Godot_console.exe' --headless --path . --script res://scripts/build_castle_marker.gd
-& 'C:/path/to/Godot_console.exe' --headless --path . --script res://scripts/build_flagpole_marker.gd
-& 'C:/path/to/Godot_console.exe' --headless --path . --script res://scripts/build_pipe_marker.gd
+& 'C:/path/to/Godot_console.exe' --headless --path . --script res://tools/markers/build_castle_marker.gd
+& 'C:/path/to/Godot_console.exe' --headless --path . --script res://tools/markers/build_flagpole_marker.gd
+& 'C:/path/to/Godot_console.exe' --headless --path . --script res://tools/markers/build_pipe_marker.gd
+& 'C:/path/to/Godot_console.exe' --headless --path . --script res://tools/markers/build_springboard_marker.gd
 ```
 
 Append `-- --check` to compare generated pixels with the saved previews without writing images. Failed checks return a nonzero exit code. Let Godot reimport rebuilt PNGs; marker IDs, tile grids, and placed entities are unchanged.

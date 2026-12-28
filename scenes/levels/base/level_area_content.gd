@@ -1,6 +1,6 @@
 class_name LevelAreaContent
 extends Node
-## Materializes painted entities and captures snapshots; BaseLevel owns lifecycle and storage.
+## Materializes painted entities and captures snapshots for LevelAreaLifecycle.
 
 const CASTLE_PART := &"castle_part"
 

@@ -1,0 +1,4 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://tests/sequences/level_completion_coordinator_test.gd" id="1"]
+[node name="LevelCompletionCoordinatorTest" type="Node"]
+script = ExtResource("1")

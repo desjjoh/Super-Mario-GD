@@ -62,10 +62,7 @@ func _draw() -> void:
 			1.0
 		)
 		return
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	var area := ancestor as BaseLevelArea
+	var area := BaseLevelArea.containing(get_parent())
 	var area_y := roundi(area.to_local(global_position).y) if area != null else roundi(position.y)
 	var span := _preview_span(area_y)
 	var travel_axis := Vector2.DOWN if axis == Axis.VERTICAL else Vector2.RIGHT
@@ -108,7 +105,7 @@ func update_activity(_wake_region: Rect2, _sleep_region: Rect2, theme: AreaTheme
 		_attempted = true
 		_spawn_lift(theme)
 	elif is_instance_valid(_lift) and not _lift.is_queued_for_deletion():
-		var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+		var view := _area.get_visible_region()
 		var x := _lift.global_position.x
 		if x < view.position.x - 73.0 or x >= view.end.x + 72.0:
 			_lift.remove_offscreen()

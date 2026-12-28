@@ -3,6 +3,7 @@ class_name SwimmingCheepCheepSpawner
 extends Node2D
 ## Shared camera-relative stream for both swimming variants.
 
+const EnemySpawnPolicy = preload("res://scenes/entities/spawners/enemy_spawn_policy.gd")
 const FISH := preload("res://scenes/entities/enemies/cheep_cheep/swimming_cheep_cheep.tscn")
 const COOLDOWN := 32
 const SLOT_END := 3
@@ -24,10 +25,7 @@ var _used_heights := 0
 
 
 func _ready() -> void:
-	var ancestor := get_parent()
-	while ancestor != null and not ancestor is BaseLevelArea:
-		ancestor = ancestor.get_parent()
-	_area = ancestor as BaseLevelArea
+	_area = BaseLevelArea.containing(get_parent())
 	if Engine.is_editor_hint():
 		set_physics_process(false)
 		set_notify_transform(true)
@@ -76,20 +74,12 @@ func _physics_process(_delta: float) -> void:
 		_remaining = 0
 		_used_heights = 0
 		return
-	if (
-		not _area.swimming_enabled or not _area.actors_initialized or _area.actors_suspended
-		or _level.is_shutdown or _level.death_in_progress or _level.completion_in_progress
-		or _level.transition_in_progress or _level.area_transport.enemy_spawns_held
-		or not _level.is_physics_processing()
-	):
-		return
-	var mario := _level.player as Mario
-	if is_instance_valid(mario) and mario.form_presentation.active:
+	if not _area.swimming_enabled or not EnemySpawnPolicy.can_advance(_level, _area):
 		return
 	_remaining = maxi(0, _remaining - 1)
 	if _remaining > 0:
 		return
-	var view := _area.get_activity_region(false).grow(-_area.activation_buffer)
+	var view := _area.get_visible_region()
 	var left := floorf(view.position.x)
 	if (
 		left < global_position.x

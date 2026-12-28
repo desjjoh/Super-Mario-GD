@@ -23,8 +23,9 @@ func get_slot(category: StringName, actor: Node) -> int:
 ## Lowest free category slot, or -1 when full or not slot-tracked.
 func get_next_free_slot(category: StringName) -> int:
 	var slots: Dictionary = _spawn_slots.get(category, {})
+	var occupied := slots.values()
 	for slot in range(maxi(0, _get_limit(category))):
-		if not slots.values().has(slot):
+		if not occupied.has(slot):
 			return slot
 	return -1
 
@@ -62,12 +63,8 @@ func try_claim(category: StringName, actor: Node, replace_oldest := false) -> bo
 
 ## Whether any of the first shared enemy slots are free.
 func has_enemy_slot_before(slot_end: int) -> bool:
-	var slots: Dictionary = _spawn_slots.get(&"enemy", {})
-	var occupied := slots.values()
-	for slot in range(mini(slot_end, enemy_limit)):
-		if not occupied.has(slot):
-			return true
-	return false
+	var slot := get_next_free_slot(&"enemy")
+	return slot >= 0 and slot < slot_end
 
 
 func _get_limit(category: StringName) -> int:

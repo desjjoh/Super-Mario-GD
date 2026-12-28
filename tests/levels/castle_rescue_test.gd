@@ -1,7 +1,7 @@
 extends Node
 
 const LEVEL := preload("res://scenes/levels/worlds/world 1/1-4.tscn")
-const NEXT := preload("res://tests/fixtures/silent_level.tscn")
+const NEXT := preload("res://scenes/levels/worlds/world 2/2-1.tscn")
 const GAME := preload("res://tests/fixtures/silent_game.tscn")
 const FINISH := preload("res://tests/fixtures/finish_test.gd")
 
@@ -113,6 +113,7 @@ func _check_rescue(luigi: bool, alternate_layout := false) -> void:
 		boss.free()
 	var area_music := MusicHandler._voice.stream
 	var remaining_time := GameHandler.time_remaining
+	var timer_phase := level.level_timer.ticks_remaining
 	assert(area_music == MusicHandler._loops[MusicHandler.Track.CASTLE])
 	var contact_x := player.body.global_position.x
 	var camera_x := camera.global_position.x
@@ -123,7 +124,19 @@ func _check_rescue(luigi: bool, alternate_layout := false) -> void:
 				area.to_local(camera.global_position).x - width / 2.0, ending.approach_camera_left
 			)
 		)
+	var events: Array[StringName] = []
+	level.completion_started.connect(func():
+		assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+		assert(level.ending_in_progress and not level.completion_dispatched)
+		events.append(&"claim")
+	)
+	level.tree_exiting.connect(func():
+		assert(level.is_shutdown and level.completion_dispatched)
+		assert(GameHandler.flow == GameHandler.GameFlow.COMPLETING)
+		events.append(&"exit")
+	)
 	axe.touch(player)
+	assert(events == [&"claim"] and level.completion_ticket > 0)
 	if not alternate_layout:
 		assert(lift_spawner.is_queued_for_deletion() and not lift_spawner.visible)
 	assert(not axe.visible and ending.phase == CastleEndingPresentation.Phase.HOLD)
@@ -131,6 +144,7 @@ func _check_rescue(luigi: bool, alternate_layout := false) -> void:
 	for tick in range(1, walk_tick):
 		await stepped
 		assert(ending.phase == CastleEndingPresentation.Phase.HOLD)
+		assert(level.level_timer.ticks_remaining == timer_phase)
 		assert(player.body.global_position.x == contact_x)
 		assert(camera.global_position.x == camera_x and camera.is_scroll_locked())
 		if live_boss and tick < walk_tick - 2:
@@ -165,6 +179,7 @@ func _check_rescue(luigi: bool, alternate_layout := false) -> void:
 			break
 		await stepped
 		assert(not thanks.visible and not message.visible)
+		assert(level.level_timer.ticks_remaining == timer_phase)
 	assert(ending.phase == CastleEndingPresentation.Phase.AT_RESCUE)
 	if live_boss:
 		assert(deck.get_used_cells().is_empty() and not chain.visible and bridge.collapse_complete)
@@ -188,10 +203,12 @@ func _check_rescue(luigi: bool, alternate_layout := false) -> void:
 
 	for tick in range(1, 382):
 		await stepped
+		assert(level.ending_in_progress and not level.completion_dispatched)
 		assert(thanks.visible == (tick >= 3))
 		assert(message.visible == (tick >= 131))
 		assert(player.body.global_position == stop.global_position)
 		assert(GameHandler.time_remaining == remaining_time)
+		assert(level.level_timer.ticks_remaining == timer_phase)
 		if tick == 3:
 			assert(thanks.text == ("THANK YOU LUIGI!" if luigi else "THANK YOU MARIO!"))
 		if tick == 131:
@@ -203,7 +220,11 @@ func _check_rescue(luigi: bool, alternate_layout := false) -> void:
 			get_tree().paused = false
 	await stepped
 	await stepped
+	assert(events == [&"claim", &"exit"])
 	assert(GameHandler.current_level.scene_file_path == NEXT.resource_path)
+	assert(GameHandler.current_stage_index == 1 and GameHandler.current_level.has_started)
+	assert(GameHandler.current_level.completion_ticket == 0)
+	assert(GameHandler.current_player == GameHandler.current_level.player)
 	assert(GameHandler.flow == GameHandler.GameFlow.PLAYING)
 	game.free()
 	await stepped
